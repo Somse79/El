@@ -61,7 +61,7 @@ h1{font-size:22px;margin:0;letter-spacing:.3px}h1 span{color:var(--g)}
 <label class="tg"><input type="checkbox" id="vat"> Vis inkl. moms (25 %)</label>
 <div class="list" id="cheap"></div>
 <div class="foot" id="err" style="color:#ff6b5e"></div>
-<div class="foot">Spotpris fra Energi Data Service. Ekskl. nettarif, afgifter og abonnement.</div>
+<div class="foot">Spotpris fra Energi Data Service / elprisenligenu.dk. Ekskl. nettarif, afgifter og abonnement.</div>
 <script>
 const $=s=>document.querySelector(s), TZ='Europe/Copenhagen';
 let area='DK1', day=0, vat=false, limit=0.8, prices={}, demo=false, sel=null;
@@ -74,7 +74,7 @@ const f2=n=>n.toFixed(2).replace('.',',');
 const m=()=>vat?1.25:1;
 
 async function getJson(url){
-  const r=await fetch(url,{cache:'no-store'});
+  const r=await fetch(url);
   if(!r.ok) throw new Error('HTTP '+r.status);
   return r.json();
 }
@@ -102,6 +102,20 @@ async function load(){
       render(); return;
     }catch(e){ err=(e&&e.message)||String(e); }
   }
+  try{
+    const [d0,d1]=dates(), acc={}; let n=0;
+    await Promise.all(['DK1','DK2'].flatMap(a=>[d0,d1].map(async d=>{
+      const [y,mo,da]=d.split('-');
+      try{
+        const arr=await getJson('https://www.elprisenligenu.dk/api/v1/prices/'+y+'/'+mo+'-'+da+'_'+a+'.json');
+        for(const x of arr){const k=a+'|'+x.time_start.slice(0,10)+'|'+(+x.time_start.slice(11,13)); (acc[k]=acc[k]||[]).push(x.DKK_per_kWh); n++;}
+      }catch(e){ if(d===d0) err+=' / '+((e&&e.message)||e); }
+    })));
+    if(!n) throw new Error('ingen data');
+    prices={}; for(const k in acc) prices[k]=acc[k].reduce((a,b)=>a+b)/acc[k].length;
+    demo=false; $('#err').textContent=''; $('#st').textContent='live'; $('#st').className='pill';
+    render(); return;
+  }catch(e){ err+=' / '+((e&&e.message)||e); }
   demoData(err); render();
 }
 function demoData(err){

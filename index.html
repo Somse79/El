@@ -51,7 +51,7 @@ h1{font-size:22px;margin:0;letter-spacing:.3px}h1 span{color:var(--g)}
 </style>
 </head>
 <body>
-<div class="top"><h1>⚡ El<span>priser</span></h1><span class="pill" id="st">henter…</span></div>
+<div class="top"><h1>⚡ El<span>priser</span></h1><span class="pill" id="st" style="cursor:pointer" onclick="load()">henter…</span></div>
 <div class="seg" id="area"><button data-v="DK1" class="on">Vestdanmark</button><button data-v="DK2">Østdanmark</button></div>
 <div class="seg" id="day"><button data-v="0" class="on">I dag</button><button data-v="1">I morgen</button></div>
 <div class="hero"><small id="hl">Pris lige nu</small><div class="big"><span id="nowp">–</span><sub>kr/kWh</sub></div><div class="msg" id="msg"></div></div>
@@ -60,6 +60,7 @@ h1{font-size:22px;margin:0;letter-spacing:.3px}h1 span{color:var(--g)}
 <div class="lim"><label for="lim">Giv mig besked under (kr/kWh)</label><input id="lim" type="number" step="0.05" min="-1" value="0.80"></div>
 <label class="tg"><input type="checkbox" id="vat"> Vis inkl. moms (25 %)</label>
 <div class="list" id="cheap"></div>
+<div class="foot" id="err" style="color:#ff6b5e"></div>
 <div class="foot">Spotpris fra Energi Data Service. Ekskl. nettarif, afgifter og abonnement.</div>
 <script>
 const $=s=>document.querySelector(s), TZ='Europe/Copenhagen';
@@ -72,25 +73,40 @@ const dates=()=>[fmtD(Date.now()),fmtD(Date.now()+864e5)];
 const f2=n=>n.toFixed(2).replace('.',',');
 const m=()=>vat?1.25:1;
 
-async function load(){
-  const [t,tm]=dates(), end=fmtD(Date.now()+1728e5);
-  const url='https://api.energidataservice.dk/dataset/DayAheadPrices?start='+t+'T00:00&end='+end+'T00:00&sort=TimeUTC%20asc&limit=0&filter='+encodeURIComponent('{"PriceArea":["DK1","DK2"]}');
-  try{
-    const r=await fetch(url); if(!r.ok) throw 0;
-    const j=await r.json(), acc={};
-    for(const x of j.records){
-      const v=x.DayAheadPriceDKK; if(v==null) continue;
-      const k=x.PriceArea+'|'+x.TimeDK.slice(0,10)+'|'+(+x.TimeDK.slice(11,13));
-      (acc[k]=acc[k]||[]).push(v/1000);
-    }
-    for(const k in acc) prices[k]=acc[k].reduce((a,b)=>a+b)/acc[k].length;
-    if(!Object.keys(prices).length) throw 0;
-    $('#st').textContent='live'; $('#st').className='pill';
-  }catch(e){ demoData(); }
-  render();
+async function getJson(url){
+  const r=await fetch(url,{cache:'no-store'});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
 }
-function demoData(){
-  demo=true; $('#st').textContent='demodata'; $('#st').className='pill demo';
+async function load(){
+  const [t]=dates(), end=fmtD(Date.now()+1728e5);
+  const base='https://api.energidataservice.dk/dataset/DayAheadPrices?limit=0&sort=TimeUTC';
+  const flt='&filter='+encodeURIComponent('{"PriceArea":["DK1","DK2"]}');
+  const urls=[
+    base+'&start=StartOfDay&end=StartOfDay&endOffset=P2D'+flt,
+    base+'&start='+t+'T00:00&end='+end+'T00:00'+flt,
+    base+'&start='+t+'T00:00&end='+end+'T00:00'
+  ];
+  let err='';
+  for(const url of urls){
+    try{
+      const j=await getJson(url), acc={};
+      for(const x of (j.records||[])){
+        const v=x.DayAheadPriceDKK; if(v==null||!x.TimeDK) continue;
+        const k=x.PriceArea+'|'+x.TimeDK.slice(0,10)+'|'+(+x.TimeDK.slice(11,13));
+        (acc[k]=acc[k]||[]).push(v/1000);
+      }
+      const keys=Object.keys(acc); if(!keys.length) throw new Error('ingen data');
+      prices={}; for(const k of keys) prices[k]=acc[k].reduce((a,b)=>a+b)/acc[k].length;
+      demo=false; $('#err').textContent=''; $('#st').textContent='live'; $('#st').className='pill';
+      render(); return;
+    }catch(e){ err=(e&&e.message)||String(e); }
+  }
+  demoData(err); render();
+}
+function demoData(err){
+  demo=true; $('#st').textContent='demodata – tryk for at prøve igen'; $('#st').title=err||'';
+  window.__err=err; $('#err').textContent='Kunne ikke hente priser: '+(err||'ukendt fejl'); $('#st').className='pill demo';
   const [t,tm]=dates();
   for(const a of ['DK1','DK2'])for(const d of [t,tm])for(let h=0;h<24;h++){
     const base=0.55+0.45*Math.sin((h-4)/24*2*Math.PI*1)+0.5*Math.exp(-((h-18)**2)/6)-(h>=11&&h<=15?0.35:0);
